@@ -1,6 +1,5 @@
 /* 1. Complete date
  * 2. Complete data deletion
- * 3. Complete directory creation
  */
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -8,12 +7,15 @@
 #include <string.h>
 #include <errno.h>
 #include <dirent.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <limits.h>
+#include <stdint.h>
+#include <time.h>
 
 
 int main(int argc, char **argv) {
     if (argc > 3 || argc == 1) {
-	printf("\n=-------------=\n=    ╱|、     =\n=   (˚ˎₒ7     =\n=   |、˜〵    =\n=   じしˍ,)ノ =\n=-------------=\n\n");
 	printf("Error: Invalid argument\n");
 	printf("Enter: [./app.exe --help]\n");
 	exit(1);
@@ -21,7 +23,9 @@ int main(int argc, char **argv) {
     if (strcmp(argv[1], "--help") == 0) {
 	printf("-l List all files in directory.  [./app.exe -l <path>]\n");
 	printf("-d Delete file.                  [./app.exe -d <path/filename>]\n");
+	printf("-rmdir Delete directory.         [./app.exe -mkdir <path/dirname>]\n");
 	printf("-a Add file.                     [./app.exe -a <path/filename>]\n");
+	printf("-mkdir Make directory.           [./app.exe -mkdir <path/dirname>]\n");
 	printf("-r Open file.                    [./app.exe -r <path/filename>]\n");
 	printf("-w Write file.                   [./app.exe -w <path/filename>]\n");
     } else if (strcmp(argv[1], "-l") == 0 && argc == 3) {
@@ -33,7 +37,7 @@ int main(int argc, char **argv) {
 	char path[PATH_MAX];
 	struct dirent *entry = NULL;
 	FILE *file = NULL;
-	size_t file_size;
+	uintmax_t file_size;
 	while ((entry = readdir(dir)) != NULL) {
 	    if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
 	    snprintf(path, sizeof path, "%s/%s", argv[2], entry->d_name);
@@ -80,28 +84,48 @@ int main(int argc, char **argv) {
 	fclose(file);
 	exit(0);
 	
+    } else if (strcmp(argv[1], "-rmdir") == 0 && argc == 3) {
+	if (rmdir(argv[2]) == 0) {
+	    printf("Directory was deleted\n");
+	    exit(0);
+	} else {
+	    perror("rmdir");
+	    exit(1);
+	}
+
+    } else if (strcmp(argv[1], "-mkdir") == 0 && argc == 3) {
+	if (mkdir(argv[2], 0755) == 0) {
+	    printf("Directory was created\n");
+	    exit(0);
+	} else {
+	    perror("mkdir");
+	    exit(1);
+	}
+	
     } else if (strcmp(argv[1], "-r") == 0 && argc == 3) {
+	
+	struct stat statbuf;
+	uintmax_t file_size, file_mode, file_uid, file_gid;
+
+	if (stat(argv[2], &statbuf) == 0) {
+	    file_size = (uintmax_t)statbuf.st_size;
+	    file_mode = (uintmax_t)statbuf.st_mode;
+	    file_uid = (uintmax_t)statbuf.st_ino;
+	    file_gid = (uintmax_t)statbuf.st_dev;
+	} else {
+	    perror("stat");
+	    exit(1);
+	}
+
 	FILE *file = fopen(argv[2], "r+"); 
 	if (file == NULL) {
 	    perror("fopen");
 	    exit(1);
 	}
 
-	if (fseek(file, 0, SEEK_END) != 0) {
-	    perror("fseek");
-	    fclose(file);
-	    exit(1);
-	}
 
-	if (ftell(file) == -1) {
-	    perror("ftell");
-	    fclose(file);
-	    exit(1);
-	}
-	size_t file_size = ftell(file);
-	printf("File size [%zu].bytes\n", file_size);
-	char *buffer = (char *)calloc(file_size + 1, sizeof(char));
-	rewind(file);
+	printf("File size [%jd].bytes\nFile mode [%jd]\n", file_size, file_mode);
+	char *buffer = (char *)calloc(file_size, sizeof(char));
 
 	if (file_size != fread(buffer, 1, file_size, file)) {
 	    if (ferror(file)) {
@@ -110,7 +134,6 @@ int main(int argc, char **argv) {
 		exit(1);
 		}
 	}
-	buffer[file_size] = '\0';
 	printf("File:\n");
 	for (size_t i = 0; i < file_size; i++) {
 	    printf("%c", buffer[i]);
@@ -144,7 +167,6 @@ int main(int argc, char **argv) {
 	exit(0);
 
     } else {
-	printf("\n=-------------=\n=    ╱|、     =\n=   (˚ˎₒ7     =\n=   |、˜〵    =\n=   じしˍ,)ノ =\n=-------------=\n\n");
 	printf("Error: Invalid argument\n");
 	printf("Enter: [./app.exe --help]\n");
 	exit(1);
