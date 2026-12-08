@@ -1,6 +1,3 @@
-/* 1. Complete date
- * 2. Complete data deletion
- */
 #define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,6 +9,7 @@
 #include <limits.h>
 #include <stdint.h>
 #include <time.h>
+#include <langinfo.h>
 
 
 int main(int argc, char **argv) {
@@ -37,31 +35,24 @@ int main(int argc, char **argv) {
 	char path[PATH_MAX];
 	struct dirent *entry = NULL;
 	FILE *file = NULL;
-	uintmax_t file_size;
+	struct stat statbuf;
 	while ((entry = readdir(dir)) != NULL) {
 	    if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
 	    snprintf(path, sizeof path, "%s/%s", argv[2], entry->d_name);
-	    file = fopen(path, "rb"); 
+	    file = fopen(path, "r"); 
 	    if (file == NULL) {
 		perror("fopen");
 		continue;
 	    }
 
-	    if (fseek(file, 0, SEEK_END) != 0) {
-		perror("fseek");
+	    if (stat(path, &statbuf) != 0) {
+		perror("\nstat\n");
 		fclose(file);
 		continue;
 	    }
 
-	    if (ftell(file) == -1) {
-		perror("ftell");
-		fclose(file);
-		continue;
-	    }
-	    file_size = ftell(file);
-	    rewind(file);
 	    fclose(file);
-	    printf("%-30s\t[%zu].bytes\n", entry->d_name, file_size);
+	    printf("%-30s\t[%jd].bytes\n", entry->d_name, statbuf.st_size);
 	}
 	closedir(dir);
 	exit(0);
@@ -105,37 +96,38 @@ int main(int argc, char **argv) {
     } else if (strcmp(argv[1], "-r") == 0 && argc == 3) {
 	
 	struct stat statbuf;
-	uintmax_t file_size, file_mode, file_uid, file_gid;
+	struct tm *tm;
+	char datestring[256];
 
-	if (stat(argv[2], &statbuf) == 0) {
-	    file_size = (uintmax_t)statbuf.st_size;
-	    file_mode = (uintmax_t)statbuf.st_mode;
-	    file_uid = (uintmax_t)statbuf.st_ino;
-	    file_gid = (uintmax_t)statbuf.st_dev;
-	} else {
+	if (stat(argv[2], &statbuf) != 0) {
 	    perror("stat");
 	    exit(1);
 	}
 
-	FILE *file = fopen(argv[2], "r+"); 
+	if (statbuf.st_size < 0) {
+	    fprintf(stderr, "File size[%jd].bytes\n", statbuf.st_size);
+	    exit(1);
+	}
+
+	FILE *file = fopen(argv[2], "r"); 
 	if (file == NULL) {
 	    perror("fopen");
 	    exit(1);
 	}
 
+	tm = localtime(&statbuf.st_atime);
+	strftime(datestring, sizeof(datestring), nl_langinfo(D_T_FMT), tm);
 
-	printf("File size [%jd].bytes\nFile mode [%jd]\n", file_size, file_mode);
-	char *buffer = (char *)calloc(file_size, sizeof(char));
+	printf("File size [%jd].bytes\nFile mode [%#o]\nFile last opening [%s]\n", statbuf.st_size, (unsigned)statbuf.st_mode & 077777, datestring);
+	char *buffer = (char *)calloc(statbuf.st_size, sizeof(char));
 
-	if (file_size != fread(buffer, 1, file_size, file)) {
-	    if (ferror(file)) {
-		fclose(file);
-		free(buffer);
-		exit(1);
-		}
+	if ((size_t)statbuf.st_size != fread(buffer, 1, statbuf.st_size, file)) {
+	    fclose(file);
+	    free(buffer);
+	    exit(1);
 	}
 	printf("File:\n");
-	for (size_t i = 0; i < file_size; i++) {
+	for (size_t i = 0; i < (size_t)statbuf.st_size; i++) {
 	    printf("%c", buffer[i]);
 	}
 
